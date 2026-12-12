@@ -153,6 +153,7 @@ const tripFields = (clients) => [
   { name: 'title', label: 'Trip name', required: true, full: true },
   { name: 'client_id', label: 'Client', type: 'select', required: true, full: true,
     options: clients.map((c) => [c.id, `${c.last_name}, ${c.first_name}`]) },
+  { name: 'origin', label: 'Departing from (city or airport)' },
   { name: 'destination', label: 'Destination', required: true },
   { name: 'travelers', label: 'Travelers', type: 'number', step: 1, default: 1 },
   { name: 'start_date', label: 'Departs', type: 'date', required: true },
@@ -305,11 +306,12 @@ async function renderTrip(id) {
     <a class="crumb" href="#/trips">← Trips</a>
     <div class="page-head">
       <div><h1>${esc(t.title)} ${badge(t.status)}</h1>
-        <div class="sub">${esc(t.destination)} · ${dateRange(t.start_date, t.end_date)} · ${nights} night${nights === 1 ? '' : 's'}</div></div>
+        <div class="sub">${t.origin ? `${esc(t.origin)} → ` : ''}${esc(t.destination)} · ${dateRange(t.start_date, t.end_date)} · ${nights} night${nights === 1 ? '' : 's'}</div></div>
       <div class="actions">
         <select id="status-select" aria-label="Change status" style="width:auto">
           ${META.trip_statuses.map((s) => `<option value="${s}"${s === t.status ? ' selected' : ''}>${cap(s)}</option>`).join('')}
         </select>
+        <a class="btn" href="#/flights?trip=${t.id}">Find flights</a>
         <button class="btn" id="edit-trip">Edit</button>
         <button class="btn danger" id="delete-trip">Delete</button>
       </div>
@@ -451,10 +453,116 @@ async function renderClient(id) {
   };
 }
 
+/* ================= Flights (Google Flights hand-off) ================= */
+
+// Google Flights has no public API, so this page builds pre-filled Google Flights
+// searches from its natural-language `q` parameter and opens them in a new tab.
+const CABINS = [['economy', 'Economy'], ['premium economy', 'Premium economy'], ['business', 'Business'], ['first', 'First']];
+
+function googleFlightsUrl({ from, to, depart, ret, adults, cabin, nonstop, month }) {
+  let q = `Flights to ${to} from ${from}`;
+  if (month) q += ` in ${month}`;
+  else if (depart) q += ` on ${depart}`;
+  q += ret ? ` through ${ret}` : ' one way';
+  if (adults > 1) q += ` for ${adults} adults`;
+  if (cabin && cabin !== 'economy') q += ` ${cabin} class`;
+  if (nonstop) q += ' nonstop';
+  return `https://www.google.com/travel/flights?q=${encodeURIComponent(q)}&curr=USD&hl=en`;
+}
+
+function monthName(iso) {
+  return new Date(iso + 'T00:00:00Z').toLocaleDateString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+}
+
+const flightForm = { from: localStorage.getItem('flights.from') || '', to: '', depart: '', ret: '', adults: 1, cabin: 'economy', nonstop: false, tripId: null };
+
+async function renderFlights(tripId) {
+  if (!tripId) flightForm.tripId = null;
+  if (tripId) {
+    const t = await api('GET', `/trips/${tripId}`);
+    // A trip's destination can describe a whole route ("Rome & Amalfi Coast, Italy"); search the first place.
+    const flyTo = t.destination.split(/\s+(?:&|and|\+)\s+|\s*\/\s*|\s+(?:to|then)\s+/i)[0].trim() || t.destination;
+    Object.assign(flightForm, { from: t.origin || flightForm.from, to: flyTo, depart: t.start_date, ret: t.end_date, adults: t.travelers, tripId: t.id, tripTitle: t.title });
+  }
+  const trips = (await api('GET', '/trips?status=inquiry,quoted,booked')).filter((t) => t.flight_count === 0 && t.end_date >= localToday());
+  const f = flightForm;
+
+  view.innerHTML = `
+    <div class="page-head"><div><h1>Find flights</h1>
+      <div class="sub">Searches open in Google Flights, with its date grid, price graph and price tracking.</div></div></div>
+    ${f.tripId ? `<p class="small">Filled in from <a href="#/trips/${f.tripId}">${esc(f.tripTitle)}</a>.</p>` : ''}
+    <section class="panel">
+      <form id="flight-form" class="fields" novalidate>
+        <label class="field">From *<input name="from" value="${esc(f.from)}" placeholder="City or airport, e.g. New York or JFK" required></label>
+        <label class="field">To *<input name="to" value="${esc(f.to)}" placeholder="City or airport you fly into" required></label>
+        <label class="field">Depart<input name="depart" type="date" value="${esc(f.depart)}"></label>
+        <label class="field">Return (blank for one way)<input name="ret" type="date" value="${esc(f.ret)}"></label>
+        <label class="field">Adults<input name="adults" type="number" min="1" max="9" step="1" value="${f.adults}"></label>
+        <label class="field">Cabin<select name="cabin">${CABINS.map(([v, l]) => `<option value="${v}"${v === f.cabin ? ' selected' : ''}>${l}</option>`).join('')}</select></label>
+        <label class="field full" style="flex-direction:row;align-items:center;gap:8px"><input name="nonstop" type="checkbox" style="width:auto"${f.nonstop ? ' checked' : ''}> Nonstop only</label>
+        <p class="form-error full" id="flight-error" hidden></p>
+        <div class="full actions"><button class="btn primary" type="submit">Search Google Flights ↗</button></div>
+      </form>
+    </section>
+    <section class="panel" id="strategies"></section>
+    <section class="panel"><h2>Upcoming trips with no flights booked</h2>
+      ${trips.length ? `<table><tr><th>Trip</th><th>Dates</th><th>Status</th><th></th></tr>
+        ${trips.map((t) => `<tr><td><strong>${esc(t.title)}</strong><div class="small">${esc(t.client_name)} · ${t.origin ? esc(t.origin) + ' → ' : ''}${esc(t.destination)}</div></td>
+          <td>${dateRange(t.start_date, t.end_date)}</td><td>${badge(t.status)}</td>
+          <td class="row-actions"><a class="btn sm" href="#/flights?trip=${t.id}">Use this trip</a></td></tr>`).join('')}</table>`
+        : '<div class="empty">Every upcoming trip has a flight booked.</div>'}
+    </section>`;
+
+  const form = $('#flight-form');
+  const read = () => ({
+    from: form.elements.from.value.trim(), to: form.elements.to.value.trim(),
+    depart: form.elements.depart.value, ret: form.elements.ret.value,
+    adults: Math.max(1, Math.min(9, Number(form.elements.adults.value) || 1)),
+    cabin: form.elements.cabin.value, nonstop: form.elements.nonstop.checked,
+  });
+
+  function drawStrategies() {
+    const v = read();
+    const box = $('#strategies');
+    if (!v.from || !v.to) {
+      box.innerHTML = '<h2>Ways to find a cheaper fare</h2><div class="empty">Enter where from and where to, and searches for each money-saving strategy appear here.</div>';
+      return;
+    }
+    const link = (opts, label, hint) => `<li><a href="${esc(googleFlightsUrl({ ...v, ...opts }))}" target="_blank" rel="noopener">${esc(label)} ↗</a><div class="small">${hint}</div></li>`;
+    const items = [];
+    items.push(link({}, v.ret ? 'Round trip' : 'One way', 'The main search. Click the dates in Google Flights to open the date grid and price graph, and compare midweek with weekend departures.'));
+    if (v.ret) {
+      items.push(link({ ret: '' }, `One way out: ${v.from} → ${v.to}`, 'Add this to the one-way back below. If the two together beat the round trip, book two one-ways.'));
+      items.push(link({ from: v.to, to: v.from, depart: v.ret, ret: '' }, `One way back: ${v.to} → ${v.from}`, 'Can be on a different airline from the way out.'));
+    }
+    if (!v.nonstop) items.push(link({ nonstop: true }, 'Nonstop only', 'Only take a one-stop fare if it saves $100 or more over the cheapest nonstop.'));
+    if (v.depart) items.push(link({ month: monthName(v.depart), ret: '' }, `Cheapest days in ${monthName(v.depart)} (one way)`, 'For flexible dates: Google shows the lowest one-way fare for each day of the month.'));
+    box.innerHTML = `<h2>Ways to find a cheaper fare</h2>
+      <ul class="strategy-list">${items.join('')}</ul>
+      <p class="small" style="margin:12px 0 0">Nearby airports: in Google Flights, click the destination and add airports within about 2 hours (for example Oakland or San Jose for San Francisco). Count the train or car cost both ways before deciding. Turn on <strong>Track prices</strong> there to get an email when the fare drops.</p>`;
+  }
+  drawStrategies();
+  form.addEventListener('input', () => {
+    Object.assign(flightForm, read());
+    drawStrategies();
+  });
+  form.onsubmit = (e) => {
+    e.preventDefault();
+    const v = read();
+    const err = $('#flight-error');
+    if (!v.from || !v.to) { err.textContent = 'Enter where you are flying from and to.'; err.hidden = false; return; }
+    if (v.depart && v.ret && v.ret < v.depart) { err.textContent = 'The return date is before the departure date.'; err.hidden = false; return; }
+    err.hidden = true;
+    localStorage.setItem('flights.from', v.from);
+    window.open(googleFlightsUrl(v), '_blank', 'noopener');
+  };
+}
+
 /* ================= Router ================= */
 
 const routes = [
   [/^#\/dashboard$/, renderDashboard, 'dashboard'],
+  [/^#\/flights(?:\?trip=(\d+))?$/, renderFlights, 'flights'],
   [/^#\/trips$/, renderTrips, 'trips'],
   [/^#\/trips\/(\d+)$/, renderTrip, 'trips'],
   [/^#\/clients$/, renderClients, 'clients'],

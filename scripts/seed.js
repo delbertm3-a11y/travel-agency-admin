@@ -33,12 +33,12 @@ const clients = [
 const insClient = db.prepare('INSERT INTO clients (first_name, last_name, email, phone, notes) VALUES (?, ?, ?, ?, ?)');
 const cid = clients.map((c) => Number(insClient.run(...c).lastInsertRowid));
 
-const insTrip = db.prepare('INSERT INTO trips (client_id, title, destination, start_date, end_date, travelers, status, notes) VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
+const insTrip = db.prepare('INSERT INTO trips (client_id, title, origin, destination, start_date, end_date, travelers, status, notes) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)');
 const insBooking = db.prepare('INSERT INTO bookings (trip_id, type, supplier, description, confirmation_no, start_date, end_date, cost, price, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
 const insPayment = db.prepare('INSERT INTO payments (trip_id, label, amount, due_date, paid_date, method) VALUES (?, ?, ?, ?, ?, ?)');
 
 function trip(t, bookings = [], payments = []) {
-  const id = Number(insTrip.run(t.client, t.title, t.dest, day(t.start), day(t.end), t.pax, t.status, t.notes || null).lastInsertRowid);
+  const id = Number(insTrip.run(t.client, t.title, t.from || 'New York', t.dest, day(t.start), day(t.end), t.pax, t.status, t.notes || null).lastInsertRowid);
   for (const b of bookings) insBooking.run(id, b[0], b[1], b[2], b[3], b[4] == null ? null : day(b[4]), b[5] == null ? null : day(b[5]), b[6], b[7], b[8]);
   for (const p of payments) insPayment.run(id, p[0], p[1], day(p[2]), p[3] == null ? null : day(p[3]), p[4]);
 }
@@ -56,7 +56,7 @@ trip({ client: cid[1], title: 'Italy anniversary', dest: 'Rome & Amalfi Coast, I
    ['tour', 'Walks of Italy', 'Vatican early entry', 'WOI-7781', 25, 25, 180, 230, 'confirmed']],
   [['Deposit', 2000, -60, -58, 'Bank transfer'], ['Final balance', 7170, -3, null, null]]);
 
-trip({ client: cid[2], title: 'Orlando theme parks', dest: 'Orlando, FL', start: -2, end: 5, pax: 4, status: 'booked' },
+trip({ client: cid[2], title: 'Orlando theme parks', from: 'Chicago', dest: 'Orlando, FL', start: -2, end: 5, pax: 4, status: 'booked' },
   [['flight', 'Southwest', '4 passengers, round trip', 'SW8KJ2', -2, 5, 1320, 1400, 'confirmed'],
    ['hotel', 'Disney Yacht Club', '7 nights, standard view', 'DIS-34001', -2, 5, 3500, 3850, 'confirmed'],
    ['tour', 'Universal Orlando', '3-day park-to-park passes', 'UO-2219', null, null, 1250, 1380, 'confirmed']],
@@ -67,7 +67,7 @@ trip({ client: cid[3], title: 'Iceland ring road', dest: 'Iceland', start: 75, e
    ['car', 'Blue Car Rental', '4x4, 10 days', null, 75, 85, 900, 1050, 'pending'],
    ['hotel', 'Various guesthouses', '10 nights along the ring road', null, 75, 85, 2200, 2600, 'pending']]);
 
-trip({ client: cid[4], title: 'Kyoto in spring', dest: 'Kyoto, Japan', start: 110, end: 120, pax: 1, status: 'inquiry', notes: 'Wants cherry blossom timing; budget ~$6k.' });
+trip({ client: cid[4], title: 'Kyoto in spring', from: 'San Francisco', dest: 'Kyoto, Japan', start: 110, end: 120, pax: 1, status: 'inquiry', notes: 'Wants cherry blossom timing; budget ~$6k.' });
 
 trip({ client: cid[5], title: 'Alaska cruise', dest: 'Inside Passage, Alaska', start: 160, end: 167, pax: 2, status: 'booked' },
   [['cruise', 'Holland America', 'Balcony stateroom, 7 nights', 'HAL-552190', 160, 167, 4200, 4800, 'confirmed'],

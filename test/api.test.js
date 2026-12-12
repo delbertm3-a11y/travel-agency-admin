@@ -150,3 +150,35 @@ test('malformed JSON returns 400', async () => {
   const res = await fetch(`${base}/clients`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{bad' });
   assert.equal(res.status, 400);
 });
+
+test('trips store an optional origin and count their flight bookings', async () => {
+  const c = await makeClient();
+  const t = await makeTrip(c.id, { origin: 'Boston (BOS)' });
+  assert.equal(t.origin, 'Boston (BOS)');
+  assert.equal(t.flight_count, 0);
+  await api('POST', `/trips/${t.id}/bookings`, { type: 'hotel', supplier: 'H' });
+  const f = (await api('POST', `/trips/${t.id}/bookings`, { type: 'flight', supplier: 'Delta' })).body;
+  assert.equal((await api('GET', `/trips/${t.id}`)).body.flight_count, 1);
+  await api('PATCH', `/bookings/${f.id}`, { status: 'cancelled' });
+  assert.equal((await api('GET', `/trips/${t.id}`)).body.flight_count, 0);
+});
+
+test('opening a database made before trips had an origin adds the column', () => {
+  const { DatabaseSync } = require('node:sqlite');
+  const os = require('node:os');
+  const path = require('node:path');
+  const fs = require('node:fs');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agency-'));
+  const file = path.join(dir, 'old.db');
+  const old = new DatabaseSync(file);
+  old.exec(`CREATE TABLE clients (id INTEGER PRIMARY KEY, first_name TEXT, last_name TEXT, email TEXT, phone TEXT, notes TEXT, created_at TEXT);
+            CREATE TABLE trips (id INTEGER PRIMARY KEY, client_id INTEGER, title TEXT, destination TEXT, start_date TEXT, end_date TEXT,
+                                travelers INTEGER, status TEXT, notes TEXT, created_at TEXT);
+            INSERT INTO trips (id, title, destination) VALUES (1, 'Old trip', 'Rome');`);
+  old.close();
+  const db = openDb(file);
+  assert.ok(db.prepare('PRAGMA table_info(trips)').all().some((c) => c.name === 'origin'));
+  assert.equal(db.prepare('SELECT title FROM trips WHERE id = 1').get().title, 'Old trip');
+  db.close();
+  fs.rmSync(dir, { recursive: true, force: true });
+});

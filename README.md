@@ -30,6 +30,7 @@ npm test
 - **Trips** move through `inquiry → quoted → booked → completed` (or `cancelled`). Filter by status and search by trip, destination or client.
 - **Bookings** are the parts of a trip: flight, hotel, cruise, tour, car, transfer, insurance or other. Each has a supplier, a confirmation number, dates, a **net cost** (what the agency pays the supplier) and a **client price**. The trip's price, cost and margin are totals of its bookings, leaving out cancelled ones.
 - **Payments** are the client's schedule (deposit, final balance, and so on). Mark one paid and the balance due updates. The trip page warns when the scheduled payments don't add up to the trip price.
+- **Find flights** hands searches off to Google Flights (Google has no public flight API, so fares are not shown inside the app). Fill in the form, or click **Find flights** on a trip to have it filled in from the trip. Besides the main search, it builds ready-made Google Flights searches for each money-saving check: two one-ways vs a round trip, nonstop only, and the cheapest days of the month. It also lists upcoming trips that have no flight booked yet.
 - **Clients** hold contact details, notes on preferences, and their trip history with lifetime spend.
 
 ## Layout
@@ -56,6 +57,10 @@ npm test
 | `GET /api/meta` | Allowed statuses and booking types |
 
 Validation errors return `400` with a `details` object keyed by field. Deleting a client deletes their trips, bookings and payments.
+
+## Finding the cheapest flight strategy with Claude
+
+The repository includes a Claude Code skill, `/flight-strategy`, in `.claude/skills/flight-strategy/`. Give it a trip ("New York to Lisbon, March 3–10, 2 adults") and it searches live fares, compares nonstop vs one-stop, midweek vs weekend, nearby airports and two one-ways vs a round trip, and recommends when to book and which site sells each option for the least. It uses Firecrawl's flight-data provider, at about 160–220 Firecrawl credits a run.
 
 ## Not built yet
 

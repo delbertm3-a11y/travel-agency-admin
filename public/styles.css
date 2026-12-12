@@ -114,3 +114,7 @@ a { color: var(--accent); }
 .panel { overflow-x: auto; }
 @media (max-width: 800px) { table { min-width: 560px; } }
 main { min-width: 0; }
+
+.strategy-list { margin: 0; padding-left: 18px; display: grid; gap: 10px; }
+.strategy-list a { font-weight: 550; }
+a.btn { text-decoration: none; display: inline-block; }

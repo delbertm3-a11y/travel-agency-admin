@@ -18,6 +18,7 @@ const SPECS = {
   trips: {
     client_id: { type: 'int', required: true, min: 1 },
     title: { type: 'string', required: true },
+    origin: { type: 'string' },
     destination: { type: 'string', required: true },
     start_date: { type: 'date', required: true },
     end_date: { type: 'date', required: true },
@@ -63,7 +64,8 @@ const TRIP_SUMMARY_SQL = `
          c.first_name || ' ' || c.last_name AS client_name,
          COALESCE((SELECT SUM(price) FROM bookings b WHERE b.trip_id = t.id AND b.status != 'cancelled'), 0) AS total_price,
          COALESCE((SELECT SUM(cost)  FROM bookings b WHERE b.trip_id = t.id AND b.status != 'cancelled'), 0) AS total_cost,
-         COALESCE((SELECT SUM(amount) FROM payments p WHERE p.trip_id = t.id AND p.paid_date IS NOT NULL), 0) AS paid
+         COALESCE((SELECT SUM(amount) FROM payments p WHERE p.trip_id = t.id AND p.paid_date IS NOT NULL), 0) AS paid,
+         (SELECT COUNT(*) FROM bookings b WHERE b.trip_id = t.id AND b.type = 'flight' AND b.status != 'cancelled') AS flight_count
     FROM trips t JOIN clients c ON c.id = t.client_id`;
 
 function withTotals(t) {

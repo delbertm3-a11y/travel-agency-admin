@@ -18,6 +18,7 @@ CREATE TABLE IF NOT EXISTS trips (
   id          INTEGER PRIMARY KEY AUTOINCREMENT,
   client_id   INTEGER NOT NULL REFERENCES clients(id) ON DELETE CASCADE,
   title       TEXT NOT NULL,
+  origin      TEXT,
   destination TEXT NOT NULL,
   start_date  TEXT NOT NULL,
   end_date    TEXT NOT NULL,
@@ -69,6 +70,9 @@ function openDb(file) {
   const db = new DatabaseSync(file);
   db.exec('PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL;');
   db.exec(SCHEMA);
+  // Upgrade databases created before trips had an origin.
+  const tripCols = db.prepare('PRAGMA table_info(trips)').all().map((c) => c.name);
+  if (!tripCols.includes('origin')) db.exec('ALTER TABLE trips ADD COLUMN origin TEXT');
   return db;
 }
 
